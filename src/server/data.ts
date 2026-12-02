@@ -12,7 +12,7 @@ import { Binary, type Collection, type Db } from "mongodb";
 import { ARRAY_KEYS, NEWEST_FIRST, type ArrayKey, type Diff } from "@/lib/diff";
 import { baseSettings } from "@/lib/seed";
 import { SHIPPER } from "@/lib/shipping";
-import type { DB, Settings, User } from "@/lib/types";
+import type { Customer, DB, Order, OrderRequest, Settings, User } from "@/lib/types";
 import { DB_VERSION } from "@/lib/version";
 import { mongo } from "./mongo";
 import { cloudinaryConfig, uploadToCloudinary } from "./cloudinary";
@@ -97,6 +97,8 @@ function blankDB(): DB {
     deliveries: [],
     challans: [],
     activity: [],
+    requests: [],
+    feedback: [],
     counters: {},
   };
 }
@@ -192,6 +194,71 @@ export function karigarView(full: DB, user: User): DB {
     deliveries: [],
     challans: [],
     activity: full.activity.filter((a) => a.artisanId === user.artisanId).slice(0, 200),
+    requests: [],
+    feedback: [],
+    counters: {},
+  };
+}
+
+// ─────────────────────────────────────────────── customer view
+
+const CUSTOMER_PHOTO_KINDS = new Set(["reference", "design", "final", "delivery"]);
+
+/**
+ * A customer signed in to the portal receives only their own requests, and — when the office has
+ * switched it on for them — their own orders with stage and status. Never karigars, weights handed
+ * out, values, internal remarks or other customers.
+ */
+export function customerView(full: DB, user: User): DB {
+  const c = full.customers.find((x) => x.id === user.customerId);
+  const portal = c?.portal ?? { showStatus: false, feedback: false };
+  const mine = c ? full.orders.filter((o) => o.customerId === c.id) : [];
+  const status = portal.showStatus;
+  const orders = status || portal.feedback ? mine.map((o) => ({ ...o, statusId: status ? o.statusId : "", remarks: "", createdBy: "", photos: o.photos.filter((ph) => ph.kind === "reference") })) : [];
+  const orderIds = new Set(orders.map((o) => o.id));
+  const pieces = status
+    ? full.pieces
+        .filter((p) => orderIds.has(p.orderId))
+        .map((p) => ({
+          ...p,
+          artisanId: undefined,
+          valueRs: undefined,
+          currentWeightMg: undefined,
+          lessWeightMg: undefined,
+          remarks: "",
+          photos: p.photos.filter((ph) => CUSTOMER_PHOTO_KINDS.has(ph.kind)),
+        }))
+    : [];
+  const { company, metals, categories, stages, orderStatuses } = full.settings;
+  return {
+    ...full,
+    settings: {
+      ...full.settings,
+      company,
+      metals,
+      categories,
+      stages: stages.map((st) => ({ ...st, handledBy: "INHOUSE" as const })),
+      orderStatuses,
+      workStatuses: [],
+      jobStatuses: [],
+      processes: [],
+      vendors: [],
+      permissions: {},
+      tag: undefined,
+      shipperMobile: undefined,
+    },
+    users: full.users.filter((u) => u.id === user.id),
+    customers: c ? [c] : [],
+    orders,
+    pieces,
+    artisans: [],
+    workOrders: [],
+    jobWorks: [],
+    deliveries: [],
+    challans: [],
+    activity: [],
+    requests: c ? full.requests.filter((r) => r.customerId === c.id) : [],
+    feedback: c && portal.feedback ? full.feedback.filter((f) => f.customerId === c.id) : [],
     counters: {},
   };
 }
@@ -252,7 +319,7 @@ async function extractPhotos<T>(value: T, by: string): Promise<T> {
 // ─────────────────────────────────────────────── permissions
 
 const allowed = (settings: Settings, user: User, perm: string) =>
-  user.role === "OWNER" || (user.role !== "KARIGAR" && !!settings.permissions[perm]?.[user.role]);
+  user.role === "OWNER" || ((user.role === "MANAGER" || user.role === "STAFF") && !!settings.permissions[perm]?.[user.role]);
 
 /** Settings a non-owner may change while doing their normal work (label sender mobile, tag layout). */
 const EVERYDAY_SETTINGS: (keyof Settings)[] = ["shipperMobile", "tag"];
@@ -278,12 +345,12 @@ async function authorize(db: Db, user: User, diff: Diff, stored: Map<string, Map
         (k) => JSON.stringify(settings[k]) !== JSON.stringify(diff.settings![k]),
       );
       const ok = changed.every((k) => EVERYDAY_SETTINGS.includes(k) || (k === "vendors" && allowed(settings, user, "jobwork.manage")));
-      if (!ok || user.role === "KARIGAR") deny("Only the owner can change settings");
+      if (!ok || user.role === "KARIGAR" || user.role === "CUSTOMER") deny("Only the owner can change settings");
       out.settings = diff.settings;
     }
   }
   if (diff.counters) {
-    if (user.role === "KARIGAR") deny("Not allowed");
+    if (user.role === "KARIGAR" || user.role === "CUSTOMER") deny("Not allowed");
     out.counters = diff.counters;
   }
 
@@ -291,17 +358,29 @@ async function authorize(db: Db, user: User, diff: Diff, stored: Map<string, Map
     const ch = diff.arrays[key];
     if (!ch) continue;
     const before = stored.get(key)!;
-    if (ch.remove.length && (user.role === "KARIGAR" || key === "users")) deny("Not allowed to delete records");
+    if (ch.remove.length && (user.role === "KARIGAR" || user.role === "CUSTOMER" || key === "users")) deny("Not allowed to delete records");
 
-    if (user.role !== "KARIGAR") {
+    if (user.role === "MANAGER" || user.role === "STAFF") {
+      let upsert = ch.upsert;
       if (key === "users") {
-        if (!allowed(settings, user, "artisans.manage")) deny("Only the owner can manage users");
-        for (const u of ch.upsert as User[]) {
+        upsert = (ch.upsert as User[]).map((u) => {
           const was = before.get(u.id)?.doc as User | undefined;
-          if (u.role !== "KARIGAR" || (was && was.role !== "KARIGAR")) deny("Only the owner can manage staff logins");
-        }
+          // editing a customer keeps their portal login's name and phone in step; nothing else
+          if (was?.role === "CUSTOMER" && u.role === "CUSTOMER") return { ...was, name: u.name, phone: u.phone };
+          if (!allowed(settings, user, "artisans.manage")) deny("Only the owner can manage users");
+          if (u.role !== "KARIGAR" || (was && was.role !== "KARIGAR")) deny("Only the owner can manage staff and customer logins");
+          return u;
+        });
+      } else if (key === "customers") {
+        // only the owner decides what a customer may see in the portal
+        upsert = (ch.upsert as Customer[]).map((c) => ({ ...c, portal: (before.get(c.id)?.doc as Customer | undefined)?.portal }));
       }
-      out.arrays[key] = ch;
+      out.arrays[key] = { upsert, remove: ch.remove };
+      continue;
+    }
+
+    if (user.role === "CUSTOMER") {
+      out.arrays[key] = { upsert: await customerWrites(db, user, key, ch.upsert, before), remove: [] };
       continue;
     }
 
@@ -341,6 +420,41 @@ async function authorize(db: Db, user: User, diff: Diff, stored: Map<string, Map
     out.arrays[key] = { upsert, remove: [] };
   }
   return out;
+}
+
+/** What a customer may save from the portal: new requests, cancelling their own pending ones, feedback. */
+async function customerWrites(db: Db, user: User, key: ArrayKey, list: Entity[], before: Map<string, RecordDoc>): Promise<Entity[]> {
+  const deny = (msg: string): never => {
+    throw new HttpError(403, msg);
+  };
+  const me = (await col(db, "customers").findOne({ _id: user.customerId ?? "" }))?.doc as Customer | undefined;
+  if (!me) deny("Your customer account was not found");
+  if (key === "requests")
+    return (list as OrderRequest[]).map((r) => {
+      const was = before.get(r.id)?.doc as OrderRequest | undefined;
+      if (!was) return { ...r, customerId: me!.id, status: "PENDING", by: user.name, orderId: undefined, decidedAt: undefined, decidedBy: undefined, reason: undefined };
+      if (was.customerId !== me!.id || was.status !== "PENDING" || r.status !== "CANCELLED") deny("This request can't be changed");
+      return { ...was, status: "CANCELLED", decidedAt: r.decidedAt, decidedBy: user.name };
+    });
+  if (key === "feedback") {
+    if (!me!.portal?.feedback) deny("Feedback is not switched on for your account");
+    const out: Entity[] = [];
+    for (const f of list as DB["feedback"]) {
+      if (before.get(f.id)) deny("Feedback can't be edited");
+      const order = (await col(db, "orders").findOne({ _id: f.orderId }))?.doc as Order | undefined;
+      if (!order || order.customerId !== me!.id) deny("Order not found");
+      out.push({ ...f, customerId: me!.id, by: user.name, rating: Math.min(5, Math.max(1, Math.round(f.rating))), comment: String(f.comment ?? "").slice(0, 2000) } as Entity);
+    }
+    return out;
+  }
+  if (key === "activity")
+    return (list as DB["activity"]).map((a) => {
+      if (before.get(a.id)) deny("Not allowed");
+      return { id: a.id, at: a.at, by: user.name, icon: a.icon === "order" ? "order" : "note", text: String(a.text).slice(0, 300), remarks: a.remarks?.slice(0, 2000), orderId: a.orderId } as Entity;
+    });
+  if (key === "customers" || key === "users") return []; // the portal never changes these (e.g. a stale copy)
+  if (list.length) deny("Not allowed");
+  return [];
 }
 
 // ─────────────────────────────────────────────── writing

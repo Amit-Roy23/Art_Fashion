@@ -7,6 +7,7 @@ import { Wordmark } from "@/components/brand";
 import { Avatar, Panel } from "@/components/ui";
 import { login, useDB, useStore, useUser } from "@/lib/store";
 import type { User } from "@/lib/types";
+import { homeOf, isStaff } from "@/lib/roles";
 import { cn } from "@/lib/format";
 
 export default function Landing() {
@@ -22,6 +23,7 @@ const ROLE_META = {
   MANAGER: { icon: UserCog, blurb: "Assigns karigars, reviews submissions, sends job work." },
   STAFF: { icon: Users, blurb: "Books orders, uploads photos, handles deliveries." },
   KARIGAR: { icon: Hammer, blurb: "" },
+  CUSTOMER: { icon: Users, blurb: "" },
 } as const;
 
 const ORBIT = ["choker-emerald", "ring-solitaire", "jhumka-ruby", "bangle", "pendant-sapphire", "tikka", "necklace-ruby", "nath"];
@@ -36,7 +38,7 @@ function LiveRedirect() {
   const me = useUser();
   const router = useRouter();
   useEffect(() => {
-    if (me) router.replace(me.role === "KARIGAR" ? "/k" : "/dashboard");
+    if (me) router.replace(homeOf(me.role));
   }, [me, router]);
   return <Loader />;
 }
@@ -45,12 +47,13 @@ function DemoLanding() {
   const db = useDB();
   const me = useUser();
   const router = useRouter();
-  const staff = db.users.filter((u) => u.role !== "KARIGAR");
+  const staff = db.users.filter((u) => isStaff(u.role));
   const karigars = db.users.filter((u) => u.role === "KARIGAR");
+  const customers = db.users.filter((u) => u.role === "CUSTOMER");
 
   const enter = (u: User) => {
     login(u.id);
-    router.push(u.role === "KARIGAR" ? "/k" : "/dashboard");
+    router.push(homeOf(u.role));
   };
 
   return (
@@ -202,6 +205,33 @@ function DemoLanding() {
               );
             })}
           </div>
+          {customers.length > 0 && (
+            <>
+              <div className="mt-6 flex items-center gap-3">
+                <div className="hairline flex-1" />
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.22em] text-faint">
+                  <Users className="size-3.5" /> Customer portal
+                </span>
+                <div className="hairline flex-1" />
+              </div>
+              <div className="mt-4 grid gap-2">
+                {customers.map((u) => (
+                  <button
+                    key={u.id}
+                    onClick={() => enter(u)}
+                    className="flex items-center gap-2.5 rounded-xl border border-line bg-panel p-2.5 text-left transition hover:border-gold/40 hover:bg-panel-2"
+                  >
+                    <Avatar name={u.name} hue={(u.name.charCodeAt(0) * 37) % 360} size={34} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold">{u.name}</span>
+                      <span className="block truncate text-[10px] text-muted">Places orders, sees status & gives feedback</span>
+                    </span>
+                    <ArrowRight className="size-4 text-faint" />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <p className="mt-5 text-center text-[11px] text-faint">
             Demo data lives in this browser. Changes are private to you and can be reset anytime from Settings.
           </p>

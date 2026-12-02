@@ -221,7 +221,7 @@ export function useUser(): User | null {
 
 export function can(db: DB, role: Role | undefined, perm: string) {
   if (role === "OWNER") return true;
-  if (!role || role === "KARIGAR") return false;
+  if (!role || role === "KARIGAR" || role === "CUSTOMER") return false;
   return !!db.settings.permissions[perm]?.[role];
 }
 

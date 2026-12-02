@@ -29,6 +29,7 @@ import { downloadPdf } from "@/lib/pdf-client";
 import { Bar, Button, Empty, KeyVal, Panel, SectionTitle } from "@/components/ui";
 import { DueChip, MetalPill, OrderStatusPill, PieceCard, PriorityBadge, Timeline, WeightDelta, WorkStatusPill } from "@/components/domain";
 import { PhotoGrid, Thumb } from "@/components/photos";
+import { FeedbackItem } from "@/components/portal";
 import { AddPhotosDialog, AddressLabelDialog, ChallanDialog, DeliveryDialog, EditOrderDialog, NoteDialog, StatusDialog } from "@/components/actions";
 import { activityFor } from "@/lib/queries";
 
@@ -37,6 +38,8 @@ export default function OrderDetail() {
   const db = useDB();
   const canStatus = useCan("orders.status");
   const canEdit = useCan("orders.create");
+  const feedback = db.feedback.filter((f) => f.orderId === id);
+  const fromRequest = db.requests.find((r) => r.orderId === id);
   const canDeliver = useCan("delivery.create");
   const [dlg, setDlg] = useState<null | "status" | "photos" | "note" | "deliver" | "challan" | "edit">(null);
   const [label, setLabel] = useState<null | { challanId?: string }>(null);
@@ -234,6 +237,21 @@ export default function OrderDetail() {
         </div>
 
         <div className="space-y-6">
+          {(feedback.length > 0 || fromRequest) && (
+            <Panel className="p-5">
+              <SectionTitle kicker="Customer portal" title={feedback.length ? "Customer feedback" : "Placed online"} />
+              {fromRequest && (
+                <p className="mb-3 text-sm text-muted">
+                  Placed by the customer online as <b className="text-text">{fromRequest.number}</b> on {date(fromRequest.createdAt)}.
+                </p>
+              )}
+              <div className="space-y-2">
+                {feedback.map((f) => (
+                  <FeedbackItem key={f.id} f={f} />
+                ))}
+              </div>
+            </Panel>
+          )}
           <Panel className="p-5">
             <SectionTitle kicker="Details" title="Order record" />
             <div className="grid grid-cols-2 gap-4">

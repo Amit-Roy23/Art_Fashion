@@ -27,9 +27,11 @@ import {
   ChevronRight,
   CornerDownLeft,
   Tag,
+  Inbox,
 } from "lucide-react";
 import { can, login, logout, useDB, useStore, useUser } from "@/lib/store";
 import { SaveIndicator } from "./live";
+import { homeOf, isStaff } from "@/lib/roles";
 import { setTheme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/format";
 import { Wordmark } from "./brand";
@@ -49,6 +51,7 @@ export const NAV = [
     group: "Orders",
     items: [
       { href: "/orders", label: "Orders", icon: ClipboardList },
+      { href: "/requests", label: "Customer requests", icon: Inbox },
       { href: "/pieces", label: "Pieces", icon: Gem },
       { href: "/customers", label: "Customers", icon: Users },
     ],
@@ -85,7 +88,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status !== "ready") return;
     if (!user) router.replace("/");
-    else if (user.role === "KARIGAR") router.replace("/k");
+    else if (!isStaff(user.role)) router.replace(homeOf(user.role));
   }, [status, user, router]);
 
   useEffect(() => {
@@ -99,7 +102,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!user || user.role === "KARIGAR") return null;
+  if (!user || !isStaff(user.role)) return null;
 
   return (
     <div className="relative z-10 min-h-dvh lg:pl-[264px]">
@@ -168,6 +171,7 @@ function Sidebar() {
     "/work-orders": db.workOrders.filter((w) => db.settings.workStatuses.find((s) => s.id === w.statusId)?.category === "SUBMITTED").length,
     "/job-work": db.jobWorks.filter((j) => !j.returnedAt).length,
     "/deliveries": db.pieces.filter((p) => p.location === "READY").length,
+    "/requests": db.requests.filter((r) => r.status === "PENDING").length,
   };
   return (
     <aside className="fixed inset-y-0 left-0 z-50 hidden w-[264px] flex-col border-r border-line bg-bg/60 backdrop-blur-xl lg:flex">
@@ -237,14 +241,14 @@ function UserCard() {
                 onClick={() => {
                   login(u.id);
                   setOpen(false);
-                  router.push(u.role === "KARIGAR" ? "/k" : "/dashboard");
+                  router.push(homeOf(u.role));
                 }}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-panel-2"
               >
                 <Avatar name={u.name} hue={db.artisans.find((a) => a.id === u.artisanId)?.hue ?? 40} size={28} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-medium">{u.name}</span>
-                  <span className="block truncate text-[10px] text-muted">{u.role === "KARIGAR" ? "Karigar portal" : u.title}</span>
+                  <span className="block truncate text-[10px] text-muted">{u.role === "KARIGAR" ? "Karigar portal" : u.role === "CUSTOMER" ? "Customer portal" : u.title}</span>
                 </span>
               </button>
             ))}

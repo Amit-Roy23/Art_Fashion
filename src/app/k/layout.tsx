@@ -9,6 +9,7 @@ import { Avatar, IconButton } from "@/components/ui";
 import { ThemeToggle } from "@/components/Shell";
 import { SaveIndicator } from "@/components/live";
 import { logout, useDB, useStore, useUser } from "@/lib/store";
+import { homeOf } from "@/lib/roles";
 
 function KarigarShell({ children }: { children: ReactNode }) {
   const user = useUser();
@@ -18,7 +19,7 @@ function KarigarShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status !== "ready") return;
     if (!user) router.replace("/");
-    else if (user.role !== "KARIGAR") router.replace("/dashboard");
+    else if (user.role !== "KARIGAR") router.replace(homeOf(user.role));
   }, [status, user, router]);
   if (!user || user.role !== "KARIGAR") return null;
   const a = db.artisans.find((x) => x.id === user.artisanId);

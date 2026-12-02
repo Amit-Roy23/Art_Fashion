@@ -3,10 +3,10 @@
 // only the records that changed, and the server saves exactly those.
 import type { DB, Settings } from "./types";
 
-export const ARRAY_KEYS = ["users", "customers", "orders", "pieces", "artisans", "workOrders", "jobWorks", "deliveries", "challans", "activity"] as const;
+export const ARRAY_KEYS = ["users", "customers", "orders", "pieces", "artisans", "workOrders", "jobWorks", "deliveries", "challans", "activity", "requests", "feedback"] as const;
 export type ArrayKey = (typeof ARRAY_KEYS)[number];
 /** Lists the app keeps newest-first (operations unshift into them); the others append. */
-export const NEWEST_FIRST: ReadonlySet<ArrayKey> = new Set(["customers", "orders", "workOrders", "jobWorks", "deliveries", "challans", "activity"]);
+export const NEWEST_FIRST: ReadonlySet<ArrayKey> = new Set(["customers", "orders", "workOrders", "jobWorks", "deliveries", "challans", "activity", "requests", "feedback"]);
 
 type Entity = { id: string };
 

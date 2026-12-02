@@ -50,7 +50,7 @@ export function LoginScreen() {
       <Panel lux className="p-6 sm:p-7">
         <div className="text-[10px] font-bold uppercase tracking-[.26em] text-gold">Welcome back</div>
         <h1 className="font-display text-3xl font-semibold">Sign in</h1>
-        <p className="mt-1 text-sm text-muted">Staff use their password. Karigars use their PIN.</p>
+        <p className="mt-1 text-sm text-muted">Staff use their password. Karigars and customers use their PIN.</p>
         {notice && <p className="mt-4 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-sm">{notice}</p>}
         <form onSubmit={submit} className="mt-5 space-y-4">
           <Field label="Mobile number">
@@ -198,7 +198,8 @@ export function UsersPanel({ db, me }: { db: DB; me: User }) {
     refresh();
   }, []);
   const has = (id: string) => logins?.find((l) => l.id === id);
-  const staff = db.users.filter((u) => u.role !== "KARIGAR");
+  const staff = db.users.filter((u) => u.role !== "KARIGAR" && u.role !== "CUSTOMER");
+  const customerLogins = db.users.filter((u) => u.role === "CUSTOMER");
   const karigars = db.users.filter((u) => u.role === "KARIGAR");
 
   const row = (u: User) => (
@@ -209,7 +210,7 @@ export function UsersPanel({ db, me }: { db: DB; me: User }) {
           {u.name} {u.id === me.id && <span className="text-xs font-normal text-faint">(you)</span>}
         </div>
         <div className="truncate text-xs text-muted">
-          {u.role === "KARIGAR" ? "Karigar" : u.title} · {u.phone || "no mobile"}
+          {u.role === "KARIGAR" ? "Karigar" : u.role === "CUSTOMER" ? "Customer portal" : u.title} · {u.phone || "no mobile"}
         </div>
       </div>
       <span
@@ -227,7 +228,7 @@ export function UsersPanel({ db, me }: { db: DB; me: User }) {
         {u.active === false ? "Switched off" : !logins ? "…" : has(u.id) ? (has(u.id)!.locked ? "Locked 15 min" : "Can sign in") : "No login yet"}
       </span>
       <Button size="sm" variant="soft" icon={<KeyRound className="size-3.5" />} onClick={() => setSecretFor(u)} disabled={!u.phone}>
-        {u.role === "KARIGAR" ? "Set PIN" : "Set password"}
+        {u.role === "KARIGAR" || u.role === "CUSTOMER" ? "Set PIN" : "Set password"}
       </Button>
       {u.id !== me.id && (
         <Button
@@ -304,6 +305,14 @@ export function UsersPanel({ db, me }: { db: DB; me: User }) {
         </p>
         {karigars.length ? karigars.map(row) : <p className="border-t border-line py-4 text-sm text-faint">No karigars yet.</p>}
       </Panel>
+      <Panel className="p-5 lg:col-span-2">
+        <SectionTitle kicker="Customer portal" title="Customer logins" />
+        <p className="mb-2 text-sm text-muted">
+          Switch the portal on from a customer&apos;s page (Customers → open the customer → Customer portal), then give them a 4–6 digit PIN here. They sign in with
+          their mobile number to place orders and, if allowed, see order status and give feedback.
+        </p>
+        {customerLogins.length ? customerLogins.map(row) : <p className="border-t border-line py-4 text-sm text-faint">No customer logins yet.</p>}
+      </Panel>
       {secretFor && (
         <SecretDialog
           user={secretFor}
@@ -319,8 +328,8 @@ export function UsersPanel({ db, me }: { db: DB; me: User }) {
   );
 }
 
-function SecretDialog({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: () => void }) {
-  const pin = user.role === "KARIGAR";
+export function SecretDialog({ user, onClose, onDone }: { user: User; onClose: () => void; onDone: () => void }) {
+  const pin = user.role === "KARIGAR" || user.role === "CUSTOMER";
   const [v, setV] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async () => {

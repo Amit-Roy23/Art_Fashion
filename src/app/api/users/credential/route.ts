@@ -12,8 +12,8 @@ export const POST = route(async (req) => {
   const user = await findUser(String(b.userId));
   if (!user) throw new HttpError(404, "User not found — wait a moment for the new user to save, then try again");
   const secret = String(b.secret ?? "");
-  if (user.role === "KARIGAR" ? !/^\d{4,6}$/.test(secret) : secret.length < 8)
-    throw new HttpError(400, user.role === "KARIGAR" ? "PIN must be 4 to 6 digits" : "Password must be at least 8 characters");
+  if (user.role === "KARIGAR" || user.role === "CUSTOMER" ? !/^\d{4,6}$/.test(secret) : secret.length < 8)
+    throw new HttpError(400, user.role === "KARIGAR" || user.role === "CUSTOMER" ? "PIN must be 4 to 6 digits" : "Password must be at least 8 characters");
   const db = await mongo();
   await credentials(db).replaceOne({ _id: user.id }, { hash: await hashSecret(secret), sid: newId(), failed: 0, lockedUntil: 0 }, { upsert: true });
   return Response.json({ ok: true });

@@ -11,6 +11,7 @@ import { Avatar, Bar, Button, Empty, PageHeader, Panel, SectionTitle } from "@/c
 import { DueChip, OrderStatusPill, Timeline } from "@/components/domain";
 import { Thumb } from "@/components/photos";
 import { AddressLabelDialog, CustomerDialog } from "@/components/actions";
+import { CustomerPortalPanel } from "@/components/portal";
 
 export default function CustomerDetail() {
   const { id } = useParams<{ id: string }>();
@@ -151,10 +152,13 @@ export default function CustomerDetail() {
             )}
           </Panel>
         </div>
-        <Panel className="p-5">
-          <SectionTitle kicker="Follow-ups" title="Activity" />
-          <Timeline items={acts} dense />
-        </Panel>
+        <div className="space-y-6">
+          <CustomerPortalPanel c={c} />
+          <Panel className="p-5">
+            <SectionTitle kicker="Follow-ups" title="Activity" />
+            <Timeline items={acts} dense />
+          </Panel>
+        </div>
       </div>
       <CustomerDialog open={edit} onClose={() => setEdit(false)} customer={c} />
       <AddressLabelDialog open={label} onClose={() => setLabel(false)} customerId={c.id} />
