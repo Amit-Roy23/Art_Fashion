@@ -2,7 +2,7 @@
 // the client store wraps them in immer, and the backend seed replays them on a
 // plain object to build a realistic history. No React / browser APIs here.
 import { isValidGstin } from "./shipping";
-import type { Activity, Artisan, Challan, Customer, DB, JobCategory, Order, OrderCategory, Photo, Piece, Vendor, WorkCategory } from "./types";
+import type { Activity, Artisan, Challan, Customer, DB, Feedback, JobCategory, Order, OrderCategory, OrderRequest, Photo, Piece, Vendor, WorkCategory } from "./types";
 
 export interface Ctx {
   now: string;
@@ -139,7 +139,117 @@ export function updateCustomer(db: DB, id: string, patch: Partial<Customer>) {
   checkPincode(patch.pincode);
   checkGstin(patch.gstin);
   if (patch.gstin !== undefined) patch = { ...patch, gstin: patch.gstin.trim().toUpperCase() || undefined };
-  Object.assign(get(db.customers, id, "Customer"), patch);
+  const c = get(db.customers, id, "Customer");
+  Object.assign(c, patch);
+  // the customer signs in to the portal with this phone number, so keep their login in step
+  const u = db.users.find((x) => x.role === "CUSTOMER" && x.customerId === c.id);
+  if (u) Object.assign(u, { name: c.name, phone: c.phone });
+}
+
+// ---------------------------------------------------------------- customer portal
+const samePhone = (a: string, b: string) => a.replace(/\D/g, "").slice(-10) === b.replace(/\D/g, "").slice(-10);
+
+/** Turns a customer's portal login on/off and sets what they may see. */
+export function setCustomerPortal(db: DB, customerId: string, input: { enabled: boolean; showStatus: boolean; feedback: boolean }, ctx: Ctx) {
+  const c = get(db.customers, customerId, "Customer");
+  c.portal = { showStatus: input.showStatus, feedback: input.feedback };
+  let u = db.users.find((x) => x.role === "CUSTOMER" && x.customerId === c.id);
+  if (input.enabled) {
+    if (c.phone.replace(/\D/g, "").length < 10) throw new OpError("Add the customer's 10-digit mobile number first — they sign in with it");
+    const clash = db.users.find((x) => x.id !== u?.id && x.active !== false && samePhone(x.phone, c.phone));
+    if (clash) throw new OpError(`Mobile ${c.phone} is already used by ${clash.name}'s login`);
+    if (!u) {
+      u = { id: uid("u"), name: c.name, role: "CUSTOMER", title: "Customer", phone: c.phone, customerId: c.id, active: true };
+      db.users.push(u);
+    }
+    Object.assign(u, { name: c.name, phone: c.phone, active: true });
+  } else if (u) u.active = false;
+  log(db, ctx, { icon: "note", text: `Customer portal for ${c.name} ${input.enabled ? "switched on" : "switched off"}` });
+}
+
+export interface NewRequest {
+  type: "PROJECT" | "PIECE";
+  title: string;
+  metal: string;
+  neededBy?: string;
+  remarks: string;
+  photos: Partial<Photo>[];
+  items: (Omit<OrderRequest["items"][number], "photos"> & { photos: Partial<Photo>[] })[];
+}
+
+/** A customer places an order from the portal. It waits for the office to accept or decline it. */
+export function createRequest(db: DB, customerId: string, input: NewRequest, ctx: Ctx) {
+  const c = get(db.customers, customerId, "Customer");
+  if (!input.title.trim()) throw new OpError("Give your order a title, e.g. “Bridal necklace set”");
+  if (!db.settings.metals.some((m) => m.name === input.metal)) throw new OpError("Choose the metal");
+  if (!input.items.length) throw new OpError("Add at least one item");
+  input.items.forEach((it, i) => {
+    if (!it.name.trim()) throw new OpError(`Item ${i + 1}: name is required`);
+    if (!(it.qty >= 1)) throw new OpError(`Item ${i + 1}: quantity must be at least 1`);
+  });
+  const code = uid("").replace(/[^a-z0-9]/gi, "").slice(-4).toUpperCase();
+  const r: OrderRequest = {
+    id: uid("rq"),
+    number: `REQ-${ctx.now.slice(2, 4)}${ctx.now.slice(5, 7)}${ctx.now.slice(8, 10)}-${code}`,
+    customerId: c.id,
+    type: input.items.length > 1 ? "PROJECT" : input.type,
+    title: input.title.trim(),
+    metal: input.metal,
+    neededBy: input.neededBy || undefined,
+    items: input.items.map((it) => ({
+      name: it.name.trim(),
+      category: it.category,
+      purity: it.purity,
+      qty: Math.round(it.qty),
+      size: it.size?.trim() || undefined,
+      stones: it.stones?.trim() || undefined,
+      estWeightMg: it.estWeightMg && it.estWeightMg > 0 ? Math.round(it.estWeightMg) : undefined,
+      specs: it.specs.trim(),
+      photos: stamp(it.photos, "reference", ctx),
+    })),
+    remarks: input.remarks.trim(),
+    photos: stamp(input.photos, "reference", ctx),
+    status: "PENDING",
+    createdAt: ctx.now,
+    by: ctx.by,
+  };
+  db.requests.unshift(r);
+  log(db, ctx, { icon: "order", text: `New order request ${r.number} from ${c.name} · ${r.items.length} item${r.items.length > 1 ? "s" : ""} — “${r.title}”` });
+  return r.id;
+}
+
+/** The customer withdraws a request the office hasn't handled yet. */
+export function cancelRequest(db: DB, requestId: string, ctx: Ctx) {
+  const r = get(db.requests, requestId, "Request");
+  if (r.status !== "PENDING") throw new OpError("This request has already been handled by the office");
+  r.status = "CANCELLED";
+  r.decidedAt = ctx.now;
+  r.decidedBy = ctx.by;
+  log(db, ctx, { icon: "note", text: `Order request ${r.number} cancelled by the customer` });
+}
+
+export function declineRequest(db: DB, requestId: string, reason: string, ctx: Ctx) {
+  const r = get(db.requests, requestId, "Request");
+  if (r.status !== "PENDING") throw new OpError("This request has already been handled");
+  r.status = "DECLINED";
+  r.reason = requireRemarks(reason, "Reason (the customer will see it)");
+  r.decidedAt = ctx.now;
+  r.decidedBy = ctx.by;
+  log(db, ctx, { icon: "note", text: `Order request ${r.number} declined`, remarks: r.reason });
+}
+
+/** Customer feedback on one of their orders. */
+export function addFeedback(db: DB, customerId: string, input: { orderId: string; rating: number; comment: string }, ctx: Ctx) {
+  const c = get(db.customers, customerId, "Customer");
+  const o = get(db.orders, input.orderId, "Order");
+  if (o.customerId !== c.id) throw new OpError("Order not found");
+  if (!c.portal?.feedback) throw new OpError("Feedback is not switched on for your account");
+  const rating = Math.round(input.rating);
+  if (!(rating >= 1 && rating <= 5)) throw new OpError("Choose 1 to 5 stars");
+  const f: Feedback = { id: uid("fb"), customerId: c.id, orderId: o.id, rating, comment: input.comment.trim(), at: ctx.now, by: ctx.by };
+  db.feedback.unshift(f);
+  log(db, ctx, { icon: "note", text: `Feedback on ${o.number}: ${"★".repeat(rating)}${"☆".repeat(5 - rating)}`, remarks: f.comment || undefined, orderId: o.id });
+  return f.id;
 }
 
 // ---------------------------------------------------------------- orders
@@ -168,10 +278,15 @@ export interface NewOrder {
   remarks: string;
   photos: Partial<Photo>[];
   pieces: NewPiece[];
+  /** set when the order is made from a customer's portal request */
+  requestId?: string;
 }
 
 export function createOrder(db: DB, input: NewOrder, ctx: Ctx) {
   get(db.customers, input.customerId, "Customer");
+  const request = input.requestId ? get(db.requests, input.requestId, "Customer request") : undefined;
+  if (request && request.status !== "PENDING") throw new OpError(`Request ${request.number} was already handled`);
+  if (request && request.customerId !== input.customerId) throw new OpError("The order must be for the customer who sent the request");
   if (!input.title.trim()) throw new OpError("Order title is required");
   requireRemarks(input.remarks, "Order remarks");
   if (!input.pieces.length) throw new OpError("Add at least one piece");
@@ -230,6 +345,7 @@ export function createOrder(db: DB, input: NewOrder, ctx: Ctx) {
     orderId: order.id,
     photos: order.photos.slice(0, 3),
   });
+  if (request) Object.assign(request, { status: "ACCEPTED", orderId: order.id, decidedAt: ctx.now, decidedBy: ctx.by });
   return order.id;
 }
 

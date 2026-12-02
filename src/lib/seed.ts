@@ -181,6 +181,8 @@ export function buildSeed(nowMs = Date.now()): DB {
     deliveries: [],
     challans: [],
     activity: [],
+    requests: [],
+    feedback: [],
     counters: {},
   };
 
@@ -981,5 +983,37 @@ export function buildSeed(nowMs = Date.now()): DB {
   db.jobWorks.sort(byDate((j) => j.dispatchDate));
   db.deliveries.sort(byDate((d) => d.date));
   db.challans.sort(byDate((c) => c.date));
+
+  // customer portal: one customer (with a delivered order) can sign in, place orders and give feedback
+  const delivered = db.deliveries[db.deliveries.length - 1];
+  const portalCustomer = delivered ? db.customers.find((c) => c.id === delivered.customerId) : db.customers[0];
+  if (portalCustomer) {
+    const at = (daysAgo: number, by: string): Ctx => ({ now: iso(nowMs - daysAgo * DAY), by });
+    ops.setCustomerPortal(db, portalCustomer.id, { enabled: true, showStatus: true, feedback: true }, at(20, "Sohel Layek"));
+    const u = db.users.find((x) => x.role === "CUSTOMER" && x.customerId === portalCustomer.id)!;
+    u.id = "u-customer"; // stable, so a demo customer session survives a reset
+    if (delivered)
+      ops.addFeedback(
+        db,
+        portalCustomer.id,
+        { orderId: delivered.orderId, rating: 5, comment: "Beautiful finish and delivered on time. Thank you!" },
+        at(Math.max(1, Math.round((nowMs - new Date(delivered.date).getTime()) / DAY) - 1), portalCustomer.name),
+      );
+    ops.createRequest(
+      db,
+      portalCustomer.id,
+      {
+        type: "PIECE",
+        title: "Temple jhumka pair",
+        metal: "Gold",
+        neededBy: iso(nowMs + 21 * DAY),
+        remarks: "Same design as the photo, slightly smaller. Please confirm the weight before starting.",
+        photos: [{ url: img("jhumka-ruby", "final"), caption: "Design the customer liked" }],
+        items: [{ name: "Temple jhumka pair", category: "Earrings", purity: "22K · 916", qty: 1, size: "Medium", stones: "Ruby", estWeightMg: 18000, specs: "Antique finish, screw back", photos: [] }],
+      },
+      at(0.2, portalCustomer.name),
+    );
+  }
+  db.activity.sort(byDate((a) => a.at));
   return db;
 }

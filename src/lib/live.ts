@@ -10,6 +10,7 @@ import { OpError, withIdTape, type Ctx } from "./ops";
 import { getState, setState } from "./store";
 import type { DB, User } from "./types";
 import { idleLimitMs, minutesText } from "./autologout";
+import { isStaff } from "./roles";
 
 type Op = (draft: DB, ctx: Ctx) => unknown;
 interface Job {
@@ -304,7 +305,7 @@ async function uploadPhotos(diff: Diff): Promise<Diff> {
 
 async function pull(full = false) {
   if (!confirmed || !me) return;
-  if (full || me.role === "KARIGAR") {
+  if (full || !isStaff(me.role)) {
     const r = await api<{ rev: number; db: DB; user: User }>("/api/db");
     confirmed = r.db;
     rev = r.rev;

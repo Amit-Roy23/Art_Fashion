@@ -9,7 +9,8 @@ export const autoLogoutOf = (s: Settings) => s.autoLogout ?? AUTO_LOGOUT_DEFAULT
 /** Idle limit in ms for this role, or 0 when it doesn't apply. */
 export function idleLimitMs(s: Settings, role: Role) {
   const a = autoLogoutOf(s);
-  if (!a.minutes || (role === "KARIGAR" && !a.karigars)) return 0;
+  // customers use their own phones: they stay signed in
+  if (!a.minutes || role === "CUSTOMER" || (role === "KARIGAR" && !a.karigars)) return 0;
   return a.minutes * 60_000;
 }
 

@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Copy, Gem, Layers, Plus, Search, Trash2, UserPlus } from "lucide-react";
 import * as ops from "@/lib/ops";
 import { act, useCan, useDB } from "@/lib/store";
@@ -27,8 +27,19 @@ interface DraftPiece {
 const STEPS = ["Customer", "Order & pieces", "Review"];
 
 export default function NewOrderPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewOrder />
+    </Suspense>
+  );
+}
+
+function NewOrder() {
   const db = useDB();
   const router = useRouter();
+  // "Accept & create order" on a customer's portal request: everything starts filled in from it
+  const requestId = useSearchParams().get("request");
+  const request = db.requests.find((r) => r.id === requestId && r.status === "PENDING");
   const allowed = useCan("orders.create");
   const metals = db.settings.metals;
   const puritiesOf = (metal: string) => metals.find((m) => m.name === metal)?.purities ?? [];
@@ -51,26 +62,42 @@ export default function NewOrderPage() {
     photos: [],
   });
 
-  const [step, setStep] = useState(0);
-  const [customerId, setCustomerId] = useState("");
+  const [step, setStep] = useState(request ? 1 : 0);
+  const [customerId, setCustomerId] = useState(request?.customerId ?? "");
   const [cq, setCq] = useState("");
   const [newCust, setNewCust] = useState(false);
   const [o, setO] = useState(() => ({
-    type: "PIECE" as "PROJECT" | "PIECE",
-    title: "",
+    type: (request?.type ?? "PIECE") as "PROJECT" | "PIECE",
+    title: request?.title ?? "",
     orderDate: inputDate(),
-    dueDate: inputDate(new Date(Date.now() + 14 * 864e5).toISOString()),
+    dueDate: inputDate(request?.neededBy ?? new Date(Date.now() + 14 * 864e5).toISOString()),
     priority: "Normal" as "Normal" | "Urgent" | "VIP",
-    metal: metals[0]?.name ?? "",
-    remarks: "",
+    metal: request?.metal ?? metals[0]?.name ?? "",
+    remarks: request ? `Placed online by the customer (${request.number}).${request.remarks ? ` ${request.remarks}` : ""}` : "",
   }));
   const pickMetal = (metal: string) => {
     setO({ ...o, metal });
     // keep each piece's purity valid for the newly chosen metal
     setPieces(pieces.map((p) => (puritiesOf(metal).includes(p.purity) ? p : { ...p, purity: defaultPurity(metal) })));
   };
-  const [orderPhotos, setOrderPhotos] = useState<DraftPhoto[]>([]);
-  const [pieces, setPieces] = useState<DraftPiece[]>([blankPiece()]);
+  const [orderPhotos, setOrderPhotos] = useState<DraftPhoto[]>(() => request?.photos.map((p) => ({ url: p.url, caption: p.caption })) ?? []);
+  const [pieces, setPieces] = useState<DraftPiece[]>(() =>
+    request
+      ? request.items.map((it) => ({
+          name: it.name,
+          category: db.settings.categories.includes(it.category) ? it.category : db.settings.categories[0],
+          purity: it.purity,
+          size: it.size ?? "",
+          qty: String(it.qty),
+          est: it.estWeightMg ? (it.estWeightMg / 1000).toFixed(3) : "",
+          value: "",
+          stones: it.stones ?? "",
+          specs: it.specs,
+          remarks: "As requested by the customer",
+          photos: it.photos.map((p) => ({ url: p.url, caption: p.caption })),
+        }))
+      : [blankPiece()],
+  );
 
   const customer = db.customers.find((c) => c.id === customerId);
   const upd = (i: number, patch: Partial<DraftPiece>) => setPieces(pieces.map((p, j) => (j === i ? { ...p, ...patch } : p)));
@@ -105,6 +132,7 @@ export default function NewOrderPage() {
             metal: o.metal,
             remarks: o.remarks,
             photos: orderPhotos.map((p) => ({ ...p, kind: "reference" as const })),
+            requestId: request?.id,
             pieces: pieces.map((p) => ({
               name: p.name,
               category: p.category,
@@ -121,7 +149,7 @@ export default function NewOrderPage() {
           },
           ctx,
         ),
-      "Order created ✨",
+      request ? `Order created — ${request.number} accepted ✨` : "Order created ✨",
     );
     if (id) router.push(`/orders/${id}`);
   };
@@ -133,6 +161,12 @@ export default function NewOrderPage() {
 
   return (
     <div className="mx-auto max-w-4xl">
+      {request && (
+        <div className="mb-4 rounded-2xl border border-gold/40 bg-gold/10 px-4 py-3 text-sm">
+          Creating the order for customer request <b>{request.number}</b>. Check the details, add the estimated weights, then confirm. The customer sees it as
+          confirmed.
+        </div>
+      )}
       <PageHeader
         kicker="New order"
         title="Book an order"

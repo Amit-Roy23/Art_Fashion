@@ -1,7 +1,7 @@
 // Domain model for the jewellery manufacturing BMS.
 // All weights are integer milligrams (1 g = 1000 mg) to avoid float drift.
 
-export type Role = "OWNER" | "MANAGER" | "STAFF" | "KARIGAR";
+export type Role = "OWNER" | "MANAGER" | "STAFF" | "KARIGAR" | "CUSTOMER";
 
 export type PhotoKind = "reference" | "design" | "progress" | "submission" | "jobwork" | "final" | "delivery";
 
@@ -100,6 +100,8 @@ export interface User {
   artisanId?: string;
   /** live mode: false = login disabled */
   active?: boolean;
+  /** CUSTOMER logins: the customer they order for */
+  customerId?: string;
 }
 
 export interface Customer {
@@ -118,6 +120,56 @@ export interface Customer {
   type: "Retail" | "Showroom" | "Wholesale";
   notes?: string;
   createdAt: string;
+  /** customer portal: what the customer may see after signing in (the login itself is a CUSTOMER user) */
+  portal?: { showStatus: boolean; feedback: boolean };
+}
+
+export type RequestStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+
+/** An order placed by a customer in the customer portal. The office accepts it (it becomes an order) or declines it. */
+export interface OrderRequest {
+  id: string;
+  number: string;
+  customerId: string;
+  type: "PROJECT" | "PIECE";
+  title: string;
+  metal: string;
+  /** date the customer would like it by (optional) */
+  neededBy?: string;
+  items: {
+    name: string;
+    category: string;
+    purity: string;
+    qty: number;
+    size?: string;
+    stones?: string;
+    /** approximate weight, if the customer knows it */
+    estWeightMg?: number;
+    specs: string;
+    photos: Photo[];
+  }[];
+  remarks: string;
+  photos: Photo[];
+  status: RequestStatus;
+  createdAt: string;
+  by: string;
+  orderId?: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  /** reason when declined */
+  reason?: string;
+}
+
+/** Customer feedback on an order (customer portal). */
+export interface Feedback {
+  id: string;
+  customerId: string;
+  orderId: string;
+  /** 1–5 stars */
+  rating: number;
+  comment: string;
+  at: string;
+  by: string;
 }
 
 export interface Order {
@@ -293,5 +345,7 @@ export interface DB {
   deliveries: Delivery[];
   challans: Challan[];
   activity: Activity[];
+  requests: OrderRequest[];
+  feedback: Feedback[];
   counters: Record<string, number>;
 }
