@@ -8,6 +8,15 @@ const grams = (mg?: number) => (mg == null ? "—" : (mg / 1000).toFixed(3));
 const diffText = (base: number, v?: number) =>
   v == null ? "—" : `${v - base >= 0 ? "+" : ""}${((v - base) / 1000).toFixed(3)} (${(((v - base) / base) * 100).toFixed(2)}%)`;
 
+/** Work order label for registers: the stage, or the step that is waiting (review / rework / completed). */
+function workLabel(db: DB, w: WorkOrder) {
+  const cat = workCategory(db, w.statusId);
+  if (cat === "SUBMITTED") return "Submitted · to review";
+  if (cat === "REWORK") return "Rework";
+  if (cat === "DONE") return "Completed";
+  return stageOf(db, w.stageId)?.name ?? "";
+}
+
 export type WorkFilter = "pending" | "completed" | "all";
 
 export function filterWork(db: DB, list: WorkOrder[], f: WorkFilter) {
@@ -22,7 +31,7 @@ export function workRegister(db: DB, wos: WorkOrder[], opts: { title: string; fi
   const status = (w: WorkOrder) =>
     w.transfer
       ? `Switched to ${artisanOf(db, w.transfer.toArtisanId)?.name ?? "another karigar"}`
-      : (db.settings.workStatuses.find((s) => s.id === w.statusId)?.label ?? "");
+      : workLabel(db, w);
   const columns: RegisterSpec["columns"] = [
     { label: "WO no.", width: 1.25 },
     ...(opts.showKarigar ? [{ label: "Karigar", width: 1.3 }] : []),
@@ -123,7 +132,7 @@ export function vendorRegister(db: DB, jws: JobWork[], opts: { title: string; fi
         grams(j.returnedWeightMg),
         diffText(j.sentWeightMg, j.returnedWeightMg),
         j.charges != null ? `Rs. ${j.charges.toLocaleString("en-IN")}` : "—",
-        db.settings.jobStatuses.find((s) => s.id === j.statusId)?.label ?? "",
+        j.returnedAt ? "Returned" : "At vendor",
       ],
       photoUrl: p ? coverPhoto(p)?.url : undefined,
       flag: overTolerance(db, j.sentWeightMg, j.returnedWeightMg),

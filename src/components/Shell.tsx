@@ -32,6 +32,7 @@ import {
 import { can, login, logout, useDB, useStore, useUser } from "@/lib/store";
 import { SaveIndicator } from "./live";
 import { homeOf, isStaff } from "@/lib/roles";
+import { workCategory } from "@/lib/ops";
 import { setTheme, useTheme } from "@/lib/theme";
 import { cn } from "@/lib/format";
 import { Wordmark } from "./brand";
@@ -168,7 +169,7 @@ function Sidebar() {
   const db = useDB();
   const groups = useNavItems();
   const counts: Record<string, number> = {
-    "/work-orders": db.workOrders.filter((w) => db.settings.workStatuses.find((s) => s.id === w.statusId)?.category === "SUBMITTED").length,
+    "/work-orders": db.workOrders.filter((w) => workCategory(db, w.statusId) === "SUBMITTED").length,
     "/job-work": db.jobWorks.filter((j) => !j.returnedAt).length,
     "/deliveries": db.pieces.filter((p) => p.location === "READY").length,
     "/requests": db.requests.filter((r) => r.status === "PENDING").length,

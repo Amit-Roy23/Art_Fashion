@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Download, RefreshCcw, Send, Sparkles, Workflow } from "lucide-react";
+import { ArrowRight, Download, RefreshCcw, Send, Sparkles } from "lucide-react";
 import { useCan, useDB } from "@/lib/store";
 import { coverPhoto, jobCategory, pieceOf, vendorOf } from "@/lib/queries";
 import { date, daysLeft, g, inr } from "@/lib/format";
@@ -9,7 +9,7 @@ import { downloadPdf } from "@/lib/pdf-client";
 import { Button, Empty, KeyVal, PageHeader, Panel, Segmented } from "@/components/ui";
 import { DueChip, JobStatusPill, WeightDelta } from "@/components/domain";
 import { Thumb } from "@/components/photos";
-import { ReceiveJobDialog, SendJobDialog, StatusDialog } from "@/components/actions";
+import { ReceiveJobDialog, SendJobDialog } from "@/components/actions";
 
 type T = "out" | "late" | "back" | "all";
 
@@ -17,7 +17,7 @@ export default function JobWorkPage() {
   const db = useDB();
   const can = useCan("jobwork.manage");
   const [t, setT] = useState<T>("out");
-  const [dlg, setDlg] = useState<null | "send" | { receive: string } | { status: string }>(null);
+  const [dlg, setDlg] = useState<null | "send" | { receive: string }>(null);
   const is = (k: T, j: (typeof db.jobWorks)[number]) =>
     k === "all"
       ? true
@@ -114,11 +114,6 @@ export default function JobWorkPage() {
                       Receive back
                     </Button>
                   )}
-                  {!j.returnedAt && can && (
-                    <Button size="sm" variant="ghost" icon={<Workflow className="size-3.5" />} onClick={() => setDlg({ status: j.id })}>
-                      Status
-                    </Button>
-                  )}
                   <Button size="sm" variant="ghost" icon={<Download className="size-3.5" />} onClick={() => downloadPdf("job-challan", j.id)}>
                     Challan
                   </Button>
@@ -130,7 +125,6 @@ export default function JobWorkPage() {
       )}
       <SendJobDialog open={dlg === "send"} onClose={() => setDlg(null)} />
       {d && "receive" in d && <ReceiveJobDialog open onClose={() => setDlg(null)} jwId={d.receive} />}
-      {d && "status" in d && <StatusDialog open onClose={() => setDlg(null)} kind="job" id={d.status} />}
     </div>
   );
 }

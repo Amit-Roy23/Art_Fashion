@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Download, FileText, LayoutGrid, Plus, Rows3, Share2, Workflow } from "lucide-react";
+import { BadgeCheck, Download, FileText, LayoutGrid, Plus, Rows3, Share2 } from "lucide-react";
 import { useCan, useDB } from "@/lib/store";
 import { artisanOf, coverPhoto, pieceOf, stageOf, workCategory } from "@/lib/queries";
 import { cn, date, daysLeft, g } from "@/lib/format";
@@ -11,7 +11,7 @@ import { downloadPdf, sharePdf } from "@/lib/pdf-client";
 import { Avatar, Button, Empty, PageHeader, Panel, Segmented } from "@/components/ui";
 import { DueChip, WeightDelta, WorkStatusPill } from "@/components/domain";
 import { Thumb } from "@/components/photos";
-import { IssueWorkDialog, ReviewDialog, StatusDialog } from "@/components/actions";
+import { IssueWorkDialog, ReviewDialog } from "@/components/actions";
 
 type T = "all" | "pending" | "review" | "late" | "done";
 
@@ -21,7 +21,7 @@ export default function WorkOrdersPage() {
   const canReview = useCan("artisans.review");
   const [t, setT] = useState<T>("all");
   const [view, setView] = useState<"cards" | "list">("cards");
-  const [dlg, setDlg] = useState<null | "new" | { review: string } | { status: string }>(null);
+  const [dlg, setDlg] = useState<null | "new" | { review: string }>(null);
   const test = useMemo(
     () => ({
       // pending = everything not yet approved (with the karigar, on hold, rework, or awaiting review)
@@ -48,7 +48,7 @@ export default function WorkOrdersPage() {
       <PageHeader
         kicker="Karigar allocation"
         title="Work orders"
-        sub="Every piece issued to a karigar — with issued metal, due date, custom status, submitted weight and photos. Each one prints as a PDF."
+        sub="Every piece issued to a karigar — with issued metal, stage, due date, submitted weight and photos. Each one prints as a PDF."
         actions={
           canAssign && (
             <Button variant="gold" icon={<Plus className="size-4" />} onClick={() => setDlg("new")}>
@@ -135,11 +135,6 @@ export default function WorkOrdersPage() {
                       Review
                     </Button>
                   )}
-                  {cat !== "DONE" && (
-                    <Button size="sm" variant="ghost" icon={<Workflow className="size-3.5" />} onClick={() => setDlg({ status: w.id })}>
-                      Status
-                    </Button>
-                  )}
                   <Button size="sm" variant="ghost" icon={<Download className="size-3.5" />} onClick={() => downloadPdf("work-order", w.id)}>
                     PDF
                   </Button>
@@ -159,7 +154,6 @@ export default function WorkOrdersPage() {
       )}
       <IssueWorkDialog open={dlg === "new"} onClose={() => setDlg(null)} />
       {d && "review" in d && <ReviewDialog open onClose={() => setDlg(null)} woId={d.review} />}
-      {d && "status" in d && <StatusDialog open onClose={() => setDlg(null)} kind="work" id={d.status} />}
     </div>
   );
 }

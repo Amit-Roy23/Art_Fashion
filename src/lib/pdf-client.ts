@@ -5,7 +5,7 @@
 import { toast } from "sonner";
 import { getDB } from "./store";
 import { PRINT_NAME, printCompany } from "./shipping";
-import { artisanOf, coverPhoto, customerOf, orderOf, orderStatus, pieceOf, stageOf, vendorOf } from "./queries";
+import { artisanOf, coverPhoto, customerOf, orderOf, pieceOf, stageOf, vendorOf, orderStage } from "./queries";
 import type { Photo, Piece, TagSettings } from "./types";
 import { tagFace, type TagData } from "./tags";
 
@@ -266,7 +266,7 @@ async function payload(kind: DocKind, id: string) {
         type: o.type === "PROJECT" ? `Project · ${ps.length} pieces` : "Single piece",
         metal: o.metal,
         priority: o.priority,
-        status: orderStatus(db, o)?.label,
+        status: orderStage(db, o).label,
       },
       rows,
       weightLabel: "Weight",

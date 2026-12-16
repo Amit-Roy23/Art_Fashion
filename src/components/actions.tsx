@@ -633,66 +633,102 @@ function ReviewBody({ open, onClose, woId }: { open: boolean; onClose: () => voi
 }
 
 // ─────────────────────────────────────────────── generic status change (custom options)
-function StatusBody({ open, onClose, kind, id }: { open: boolean; onClose: () => void; kind: "order" | "work" | "job"; id: string }) {
+/** One place to move a running order forward: choose the pieces and the production stage. */
+function OrderStageBody({ open, onClose, orderId }: { open: boolean; onClose: () => void; orderId: string }) {
   const db = useDB();
-  // submit / approve / return have their own flows (weights + photos), so they are not offered here
-  const list =
-    kind === "order"
-      ? db.settings.orderStatuses
-      : kind === "work"
-        ? db.settings.workStatuses.filter((s) => !["SUBMITTED", "DONE"].includes(s.category))
-        : db.settings.jobStatuses.filter((s) => s.category !== "RETURNED");
-  const current =
-    kind === "order"
-      ? db.orders.find((o) => o.id === id)?.statusId
-      : kind === "work"
-        ? db.workOrders.find((w) => w.id === id)?.statusId
-        : db.jobWorks.find((j) => j.id === id)?.statusId;
-  const [statusId, setStatusId] = useState(current ?? "");
+  const order = orderOf(db, orderId);
+  const pieces = order ? piecesOf(db, order.id).filter((p) => p.location !== "DELIVERED") : [];
+  const [picked, setPicked] = useState<string[]>(() => pieces.map((p) => p.id));
+  const [stageId, setStageId] = useState(() => pieces[0]?.stageId ?? db.settings.stages[0]?.id ?? "");
   const [remarks, setRemarks] = useState("");
-  const save = () => {
-    const ok = run(
-      (d, ctx) =>
-        kind === "order"
-          ? ops.updateOrderStatus(d, id, statusId, remarks, ctx)
-          : kind === "work"
-            ? ops.updateWorkStatus(d, id, statusId, remarks, ctx)
-            : ops.updateJobStatus(d, id, statusId, remarks, ctx),
-      "Status updated",
-    );
-    if (ok) onClose();
-  };
+  if (!order) return null;
+  const save = () => run((d, ctx) => ops.moveOrderStage(d, order.id, picked, stageId, remarks, ctx), "Stage updated") && onClose();
+  const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Update status"
-      sub="Status options are configurable in Settings."
+      title="Update stage"
+      sub={`${order.number} · ${order.title}`}
       icon={<Workflow className="size-5" />}
       footer={
-        <Button variant="gold" onClick={save}>
-          Save status
+        <Button variant="gold" onClick={save} disabled={!picked.length}>
+          Move {picked.length} piece{picked.length === 1 ? "" : "s"}
         </Button>
       }
     >
-      <div className="mb-5 grid gap-2 sm:grid-cols-2">
-        {list.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setStatusId(s.id)}
-            className={cn(
-              "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm font-semibold transition",
-              statusId === s.id ? "border-gold bg-gold/10" : "border-line bg-panel hover:border-line-2",
-            )}
-          >
-            <span className="size-2.5 rounded-full" style={{ background: s.color, boxShadow: `0 0 10px ${s.color}` }} />
-            {s.label}
-            {s.id === current && <span className="ml-auto text-[10px] font-bold uppercase text-faint">current</span>}
-          </button>
-        ))}
+      <div className="space-y-4">
+        {pieces.length > 1 && (
+          <div>
+            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[.14em] text-muted">Pieces</div>
+            <div className="space-y-1.5">
+              {pieces.map((p) => (
+                <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-panel px-3 py-2 text-sm">
+                  <input type="checkbox" className="size-4 accent-[var(--gold)]" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.code} · {p.name}
+                  </span>
+                  <span className="text-xs text-muted">{stageOf(db, p.stageId)?.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[.14em] text-muted">Move to stage</div>
+          <div className="flex flex-wrap gap-2">
+            {db.settings.stages.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStageId(s.id)}
+                className={cn(
+                  "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                  stageId === s.id ? "border-transparent text-black" : "border-line text-muted",
+                )}
+                style={stageId === s.id ? { background: s.color } : undefined}
+              >
+                {i + 1}. {s.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <RemarksField value={remarks} onChange={setRemarks} />
       </div>
-      <RemarksField value={remarks} onChange={setRemarks} />
+    </Modal>
+  );
+}
+
+function CancelOrderBody({ open, onClose, orderId }: { open: boolean; onClose: () => void; orderId: string }) {
+  const db = useDB();
+  const order = orderOf(db, orderId);
+  const [remarks, setRemarks] = useState("");
+  if (!order) return null;
+  const cancelled = ops.orderCategory(db, order) === "CANCELLED";
+  const save = () =>
+    run(
+      (d, ctx) => (cancelled ? ops.reopenOrder(d, order.id, remarks, ctx) : ops.cancelOrder(d, order.id, remarks, ctx)),
+      cancelled ? "Order reopened" : "Order cancelled",
+    ) && onClose();
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={cancelled ? `Reopen ${order.number}?` : `Cancel ${order.number}?`}
+      sub={cancelled ? "The order goes back into production at its current stage." : "Only possible while no piece is with a karigar, at job work or delivered."}
+      icon={<Workflow className="size-5" />}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Back
+          </Button>
+          <Button variant={cancelled ? "gold" : "danger"} onClick={save}>
+            {cancelled ? "Reopen order" : "Cancel order"}
+          </Button>
+        </>
+      }
+    >
+      <RemarksField label="Reason" value={remarks} onChange={setRemarks} chips={cancelled ? ["Customer confirmed again"] : ["Customer cancelled", "Duplicate order", "Design not possible"]} />
     </Modal>
   );
 }
@@ -2280,7 +2316,8 @@ export function ActionTile({ icon, title, sub, onClick, primary }: { icon: React
 export const IssueWorkDialog = gate(IssueWorkBody);
 export const SwitchKarigarDialog = gate(SwitchKarigarBody);
 export const ReviewDialog = gate(ReviewBody);
-export const StatusDialog = gate(StatusBody);
+export const OrderStageDialog = gate(OrderStageBody);
+export const CancelOrderDialog = gate(CancelOrderBody);
 export const ProgressDialog = gate(ProgressBody);
 export const SubmitWorkDialog = gate(SubmitWorkBody);
 export const SendJobDialog = gate(SendJobBody);

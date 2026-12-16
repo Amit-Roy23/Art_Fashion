@@ -50,18 +50,25 @@ function log(db: DB, ctx: Ctx, a: Omit<Activity, "id" | "at" | "by">) {
   db.activity.unshift({ id: uid("a"), at: ctx.now, by: ctx.by, ...a });
 }
 
+// Internal states (new / in production / submitted / returned …) are set automatically by the
+// workflow and are not edited by people. "sys:<CATEGORY>" ids work even if a matching option was
+// ever removed from the settings, so the logic can never lose track of a state.
+const SYS = "sys:";
 export function statusByCategory<C extends string>(list: { id: string; category: C }[], cat: C) {
-  return list.find((s) => s.category === cat)?.id ?? list[0]?.id;
+  return list.find((s) => s.category === cat)?.id ?? SYS + cat;
+}
+function categoryOf<C extends string>(list: { id: string; category: C }[], id: string, fallback: C): C {
+  return list.find((s) => s.id === id)?.category ?? (id?.startsWith(SYS) ? (id.slice(SYS.length) as C) : fallback);
 }
 
 export function orderCategory(db: DB, o: Order): OrderCategory {
-  return db.settings.orderStatuses.find((s) => s.id === o.statusId)?.category ?? "NEW";
+  return categoryOf(db.settings.orderStatuses, o.statusId, "NEW");
 }
 export function workCategory(db: DB, statusId: string): WorkCategory {
-  return db.settings.workStatuses.find((s) => s.id === statusId)?.category ?? "ISSUED";
+  return categoryOf(db.settings.workStatuses, statusId, "ISSUED");
 }
 export function jobCategory(db: DB, statusId: string): JobCategory {
-  return db.settings.jobStatuses.find((s) => s.id === statusId)?.category ?? "SENT";
+  return categoryOf(db.settings.jobStatuses, statusId, "SENT");
 }
 
 function get<T extends { id: string }>(list: T[], id: string, what: string): T {
@@ -88,27 +95,30 @@ function nextStageId(db: DB, stageId: string) {
 }
 
 /** Re-derives the order status from its pieces after a production event (manual HOLD/CANCELLED wins). */
+/**
+ * The order's internal state follows its pieces automatically (no one sets it by hand):
+ * all delivered → done, some delivered → partial, all ready → ready, any started → in production,
+ * otherwise new. Only a cancelled order stays as it is.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function syncOrder(db: DB, orderId: string, ctx: Ctx) {
   const o = db.orders.find((x) => x.id === orderId);
   if (!o) return;
-  const cat = orderCategory(db, o);
-  if (cat === "CANCELLED") return;
+  if (orderCategory(db, o) === "CANCELLED") return;
   const ps = db.pieces.filter((p) => p.orderId === orderId);
   const delivered = ps.filter((p) => p.location === "DELIVERED").length;
   const ready = ps.filter((p) => p.location === "READY").length;
-  let target: OrderCategory | null = null;
-  if (ps.length && delivered === ps.length) target = "DONE";
-  else if (delivered > 0) target = "PARTIAL";
-  else if (ps.length && ready === ps.length) target = "READY";
-  else if (ps.some((p) => p.location !== "OFFICE" || p.stageId !== db.settings.stages[0]?.id)) target = cat === "HOLD" ? null : "ACTIVE";
-  if (target && target !== cat) {
-    const sid = statusByCategory(db.settings.orderStatuses, target);
-    if (sid && sid !== o.statusId) {
-      o.statusId = sid;
-      const label = db.settings.orderStatuses.find((s) => s.id === sid)?.label;
-      log(db, ctx, { icon: "status", text: `Order ${o.number} moved to “${label}” automatically`, orderId });
-    }
-  }
+  const target: OrderCategory =
+    ps.length && delivered === ps.length
+      ? "DONE"
+      : delivered > 0
+        ? "PARTIAL"
+        : ps.length && ready === ps.length
+          ? "READY"
+          : ps.some((p) => p.location !== "OFFICE" || p.stageId !== db.settings.stages[0]?.id)
+            ? "ACTIVE"
+            : "NEW";
+  if (orderCategory(db, o) !== target) o.statusId = statusByCategory(db.settings.orderStatuses, target);
 }
 
 // ---------------------------------------------------------------- customers
@@ -807,6 +817,39 @@ export function receiveJobWork(
 }
 
 // ---------------------------------------------------------------- production flow
+/** Moves several pieces of an order to one production stage (the one channel for progress). */
+export function moveOrderStage(db: DB, orderId: string, pieceIds: string[], stageId: string, remarks: string, ctx: Ctx) {
+  const o = get(db.orders, orderId, "Order");
+  const r = requireRemarks(remarks);
+  const to = get(db.settings.stages, stageId, "Stage");
+  const ps = db.pieces.filter((p) => p.orderId === o.id && pieceIds.includes(p.id) && p.location !== "DELIVERED" && p.stageId !== stageId);
+  if (!ps.length) throw new OpError("Choose at least one piece that is not already in this stage");
+  ps.forEach((p) => (p.stageId = stageId));
+  log(db, ctx, { icon: "stage", text: `${ps.map((p) => p.code).join(", ")} moved to ${to.name}`, remarks: r, orderId: o.id, pieceIds: ps.map((p) => p.id) });
+  syncOrder(db, o.id, ctx);
+}
+
+export function cancelOrder(db: DB, orderId: string, remarks: string, ctx: Ctx) {
+  const o = get(db.orders, orderId, "Order");
+  const r = requireRemarks(remarks, "Reason for cancelling");
+  if (orderCategory(db, o) === "CANCELLED") throw new OpError("Order is already cancelled");
+  const ps = db.pieces.filter((p) => p.orderId === o.id);
+  if (ps.some((p) => p.location === "DELIVERED")) throw new OpError("Some pieces are already delivered — this order can't be cancelled");
+  if (ps.some((p) => p.location === "ARTISAN" || p.location === "JOBWORK"))
+    throw new OpError("Some pieces are still with a karigar or at job work — receive them back first");
+  o.statusId = statusByCategory(db.settings.orderStatuses, "CANCELLED");
+  log(db, ctx, { icon: "status", text: `Order ${o.number} cancelled`, remarks: r, orderId: o.id });
+}
+
+export function reopenOrder(db: DB, orderId: string, remarks: string, ctx: Ctx) {
+  const o = get(db.orders, orderId, "Order");
+  const r = requireRemarks(remarks);
+  if (orderCategory(db, o) !== "CANCELLED") throw new OpError("Only cancelled orders can be reopened");
+  o.statusId = statusByCategory(db.settings.orderStatuses, "NEW");
+  log(db, ctx, { icon: "status", text: `Order ${o.number} reopened`, remarks: r, orderId: o.id });
+  syncOrder(db, o.id, ctx);
+}
+
 export function moveStage(db: DB, pieceId: string, stageId: string, remarks: string, ctx: Ctx) {
   const p = get(db.pieces, pieceId, "Piece");
   const r = requireRemarks(remarks);

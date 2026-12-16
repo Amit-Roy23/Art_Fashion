@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CheckCircle2, ClipboardList, Gem, Inbox, MessageSquareHeart, PackageCheck, Plus, Send, Trash2, Truck } from "lucide-react";
 import * as ops from "@/lib/ops";
 import { act, run, useDB, useUser } from "@/lib/store";
-import { coverPhoto, orderProgress, piecesOf, stageOf } from "@/lib/queries";
+import { coverPhoto, orderProgress, piecesOf, stageOf, orderStage } from "@/lib/queries";
 import { cn, date, fromInputDate, inputDate, toMg } from "@/lib/format";
 import type { Order, OrderRequest } from "@/lib/types";
 import { Bar, Button, Empty, Field, Input, Modal, Panel, Segmented, Select, Textarea } from "@/components/ui";
@@ -345,8 +345,8 @@ function MyOrders({ list, showStatus, feedback }: { list: Order[]; showStatus: b
     <div className="space-y-3">
       {list.map((o) => {
         const ps = piecesOf(db, o.id);
-        const st = db.settings.orderStatuses.find((s) => s.id === o.statusId);
-        const done = st?.category === "DONE";
+        const st = orderStage(db, o);
+        const done = st.label === "Delivered";
         const fb = db.feedback.filter((f) => f.orderId === o.id);
         const cover = ps.map(coverPhoto).find(Boolean);
         return (
@@ -356,7 +356,7 @@ function MyOrders({ list, showStatus, feedback }: { list: Order[]; showStatus: b
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="font-bold tracking-wider text-gold">{o.number}</span>
-                  {showStatus && st && (
+                  {showStatus && (
                     <span className="rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ background: `${st.color}22`, color: st.color }}>
                       {st.label}
                     </span>

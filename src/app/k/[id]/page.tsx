@@ -10,14 +10,14 @@ import { downloadPdf } from "@/lib/pdf-client";
 import { Button, Empty, KeyVal, Panel, SectionTitle } from "@/components/ui";
 import { DueChip, WeightDelta, WorkStatusPill } from "@/components/domain";
 import { PhotoGrid, useLightbox } from "@/components/photos";
-import { ProgressDialog, StatusDialog, SubmitWorkDialog } from "@/components/actions";
+import { ProgressDialog, SubmitWorkDialog } from "@/components/actions";
 
 export default function KarigarWork() {
   const { id } = useParams<{ id: string }>();
   const db = useDB();
   const user = useUser()!;
   const open = useLightbox();
-  const [dlg, setDlg] = useState<null | "progress" | "submit" | "status">(null);
+  const [dlg, setDlg] = useState<null | "progress" | "submit">(null);
   const wo = db.workOrders.find((w) => w.id === id && w.artisanId === user.artisanId);
   if (!wo)
     return (
@@ -105,10 +105,7 @@ export default function KarigarWork() {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 p-3 backdrop-blur-xl"
           style={{ paddingBottom: "max(.75rem, env(safe-area-inset-bottom))" }}
         >
-          <div className="mx-auto grid max-w-xl grid-cols-[auto_1fr_1fr] gap-2">
-            <Button variant="soft" size="lg" aria-label="Status" onClick={() => setDlg("status")}>
-              <Workflow className="size-5" />
-            </Button>
+          <div className="mx-auto grid max-w-xl grid-cols-2 gap-2">
             <Button variant="soft" size="lg" icon={<Camera className="size-5" />} onClick={() => setDlg("progress")}>
               Progress
             </Button>
@@ -120,7 +117,6 @@ export default function KarigarWork() {
       )}
       <ProgressDialog open={dlg === "progress"} onClose={() => setDlg(null)} woId={wo.id} />
       <SubmitWorkDialog open={dlg === "submit"} onClose={() => setDlg(null)} woId={wo.id} />
-      <StatusDialog open={dlg === "status"} onClose={() => setDlg(null)} kind="work" id={wo.id} />
     </div>
   );
 }

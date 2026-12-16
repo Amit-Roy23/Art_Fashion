@@ -2,20 +2,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, Download, Lock } from "lucide-react";
 import { useCan, useDB } from "@/lib/store";
-import {
-  artisanLoad,
-  customerOf,
-  orderOf,
-  orderProgress,
-  orderStatus,
-  pieceOf,
-  piecesOf,
-  stageOf,
-  vendorOf,
-  weightJourney,
-  jobStatus,
-  overTolerance,
-} from "@/lib/queries";
+import { artisanLoad, customerOf, orderOf, orderProgress, pieceOf, piecesOf, stageOf, vendorOf, weightJourney, overTolerance, orderStage } from "@/lib/queries";
 import { date, g } from "@/lib/format";
 import { Button, Empty, PageHeader, Panel, Segmented } from "@/components/ui";
 
@@ -40,7 +27,7 @@ export default function ReportsPage() {
           piecesOf(db, o.id).length,
           g(piecesOf(db, o.id).reduce((s, p) => s + p.estWeightMg, 0)),
           `${Math.round(orderProgress(db, o) * 100)}%`,
-          orderStatus(db, o)?.label ?? "",
+          orderStage(db, o).label,
         ]),
       };
     if (r === "pieces")
@@ -115,7 +102,7 @@ export default function ReportsPage() {
           g(j.sentWeightMg),
           g(j.returnedWeightMg),
           j.charges ?? "",
-          jobStatus(db, j)?.label ?? "",
+          j.returnedAt ? "Returned" : "At vendor",
         ]),
       };
     return {

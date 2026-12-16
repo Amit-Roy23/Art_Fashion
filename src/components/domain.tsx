@@ -29,36 +29,41 @@ import {
   activityFor,
   artisanOf,
   coverPhoto,
-  jobStatus,
   orderOf,
-  orderStatus,
   overTolerance,
   stageOf,
   vendorOf,
   weightJourney,
   workCategory,
-  workStatus,
+  orderStage,
 } from "@/lib/queries";
 import { ago, cn, date, dateShort, dateTime, diff, dueLabel, g } from "@/lib/format";
 import { Avatar, Pill, Tone } from "./ui";
 import { Thumb } from "./photos";
 
 // ─────────────────────────────────────────────── status pills
+// Only the production stage is shown; the workflow states behind it are automatic.
 export function OrderStatusPill({ order }: { order: Order }) {
   const db = useDB();
-  const s = orderStatus(db, order);
-  return <Pill color={s?.color}>{s?.label ?? "—"}</Pill>;
+  const s = orderStage(db, order);
+  return (
+    <span title={s.detail}>
+      <Pill color={s.color}>{s.label}</Pill>
+    </span>
+  );
 }
 export function WorkStatusPill({ wo }: { wo: WorkOrder }) {
   const db = useDB();
   if (wo.transfer) return <Pill color="#9ca3af">Switched to {db.artisans.find((a) => a.id === wo.transfer!.toArtisanId)?.name ?? "another karigar"}</Pill>;
-  const s = workStatus(db, wo);
-  return <Pill color={s?.color}>{s?.label ?? "—"}</Pill>;
+  const cat = workCategory(db, wo.statusId);
+  if (cat === "SUBMITTED") return <Pill color="#38bdf8">Submitted · to review</Pill>;
+  if (cat === "REWORK") return <Pill color="#f87171">Rework</Pill>;
+  if (cat === "DONE") return <Pill color="#34d399">Completed</Pill>;
+  const st = stageOf(db, wo.stageId);
+  return <Pill color={st?.color}>{st?.name ?? "—"}</Pill>;
 }
 export function JobStatusPill({ jw }: { jw: JobWork }) {
-  const db = useDB();
-  const s = jobStatus(db, jw);
-  return <Pill color={s?.color}>{s?.label ?? "—"}</Pill>;
+  return jw.returnedAt ? <Pill color="#34d399">Returned</Pill> : <Pill color="#f59e0b">At vendor · {jw.process}</Pill>;
 }
 export function StagePill({ stageId, className }: { stageId: string; className?: string }) {
   const db = useDB();
