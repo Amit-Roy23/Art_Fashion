@@ -6,7 +6,7 @@ import { OpError, uid } from "@/lib/ops";
 import { resetDemo, run, useCan, useDB, useStore, useUser } from "@/lib/store";
 import { UsersPanel } from "@/components/live";
 import { PRINT_NAME } from "@/lib/shipping";
-import type { DB, Stage, StatusOption } from "@/lib/types";
+import type { DB, Stage } from "@/lib/types";
 import { cn } from "@/lib/format";
 import { Button, Empty, Field, Input, Modal, PageHeader, Panel, SectionTitle, Segmented, Select } from "@/components/ui";
 import { MetalSwatch } from "@/components/domain";
@@ -15,7 +15,7 @@ const SWATCHES = ["#a78bfa", "#60a5fa", "#38bdf8", "#2dd4bf", "#34d399", "#facc1
 
 const PERM_LABELS: Record<string, string> = {
   "orders.create": "Create orders & customers",
-  "orders.status": "Change order status",
+  "orders.status": "Update production stage",
   "artisans.assign": "Assign work to karigars",
   "artisans.review": "Approve / reject karigar submissions",
   "artisans.manage": "Add & edit karigars",
@@ -26,19 +26,13 @@ const PERM_LABELS: Record<string, string> = {
   "settings.manage": "Manage settings",
 };
 
-const CAT_OPTIONS = {
-  order: ["NEW", "ACTIVE", "HOLD", "READY", "PARTIAL", "DONE", "CANCELLED"],
-  work: ["ISSUED", "ACTIVE", "HOLD", "SUBMITTED", "REWORK", "DONE"],
-  job: ["SENT", "ACTIVE", "HOLD", "RETURNED"],
-} as const;
-const STATUS_KEY = { order: "orderStatuses", work: "workStatuses", job: "jobStatuses" } as const;
 
 export default function SettingsPage() {
   const db = useDB();
   const allowed = useCan("settings.manage");
   const live = useStore((s) => s.mode === "live");
   const me = useUser();
-  const [tab, setTab] = useState<"production" | "statuses" | "masters" | "access" | "users" | "company">("production");
+  const [tab, setTab] = useState<"production" | "masters" | "access" | "users" | "company">("production");
   if (!allowed)
     return (
       <Panel>
@@ -54,7 +48,7 @@ export default function SettingsPage() {
       <PageHeader
         kicker="Configuration"
         title="Settings"
-        sub="Everything the client confirms before go-live is editable here: stages, status options, masters, vendors, access and tolerances."
+        sub="Everything the client confirms before go-live is editable here: production stages, masters, vendors, access and tolerances."
       />
       <Segmented
         className="mb-6"
@@ -62,7 +56,6 @@ export default function SettingsPage() {
         onChange={setTab}
         options={[
           { value: "production", label: "Production stages" },
-          { value: "statuses", label: "Status options" },
           { value: "masters", label: "Masters & vendors" },
           { value: "access", label: "Access" },
           ...(live && me?.role === "OWNER" ? [{ value: "users" as const, label: "Users & logins" }] : []),
@@ -70,7 +63,6 @@ export default function SettingsPage() {
         ]}
       />
       {tab === "production" && <StagesEditor db={db} />}
-      {tab === "statuses" && <StatusEditor db={db} />}
       {tab === "masters" && <Masters db={db} />}
       {tab === "access" && <Access db={db} />}
       {tab === "users" && me && <UsersPanel db={db} me={me} />}
@@ -165,77 +157,6 @@ function StagesEditor({ db }: { db: DB }) {
                 <Trash2 className="size-4 text-danger" />
               </Button>
             </div>
-          </div>
-        ))}
-      </div>
-    </Panel>
-  );
-}
-
-function StatusEditor({ db }: { db: DB }) {
-  const [scope, setScope] = useState<"order" | "work" | "job">("order");
-  const key = STATUS_KEY[scope];
-  const list = db.settings[key] as StatusOption[];
-  const edit = (fn: (l: StatusOption[]) => void, msg?: string) => run((d) => fn(d.settings[key] as StatusOption[]), msg);
-  const remove = (id: string) =>
-    run((d) => {
-      const inUse =
-        scope === "order"
-          ? d.orders.some((o) => o.statusId === id)
-          : scope === "work"
-            ? d.workOrders.some((w) => w.statusId === id)
-            : d.jobWorks.some((j) => j.statusId === id);
-      if (inUse) throw new OpError("This status is in use — it can be renamed but not deleted");
-      (d.settings[key] as StatusOption[]).splice(
-        (d.settings[key] as StatusOption[]).findIndex((s) => s.id === id),
-        1,
-      );
-    }, "Status removed");
-  return (
-    <Panel className="p-5">
-      <SectionTitle
-        kicker="Custom options"
-        title="Status options"
-        action={
-          <Button
-            size="sm"
-            variant="gold"
-            icon={<Plus className="size-3.5" />}
-            onClick={() => edit((l) => void l.push({ id: uid("s"), label: "New status", color: "#60a5fa", category: CAT_OPTIONS[scope][1] }), "Status added")}
-          >
-            Add status
-          </Button>
-        }
-      />
-      <Segmented
-        className="mb-4"
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: "order", label: "Order" },
-          { value: "work", label: "Karigar work order" },
-          { value: "job", label: "Job work" },
-        ]}
-      />
-      <p className="mb-4 text-sm text-muted">
-        Name statuses the way your workshop speaks. Each maps to a system meaning so dashboards and automation keep working.
-      </p>
-      <div className="space-y-2">
-        {list.map((s, i) => (
-          <div key={s.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-panel p-3 md:flex-row md:items-center">
-            <span className="hidden size-3 shrink-0 rounded-full md:block" style={{ background: s.color, boxShadow: `0 0 10px ${s.color}` }} />
-            <Input value={s.label} onChange={(e) => edit((l) => void (l[i].label = e.target.value))} className="font-semibold md:w-72" />
-            <Swatches value={s.color} onChange={(c) => edit((l) => void (l[i].color = c))} />
-            <Select value={s.category} onChange={(e) => edit((l) => void (l[i].category = e.target.value))} className="md:ml-auto md:w-40">
-              {CAT_OPTIONS[scope].map((c) => (
-                <option key={c} value={c}>
-                  means: {c.toLowerCase()}
-                </option>
-              ))}
-            </Select>
-            <Button size="sm" variant="ghost" aria-label="Delete" onClick={() => remove(s.id)}>
-              <Trash2 className="size-4 text-danger" />
-            </Button>
           </div>
         ))}
       </div>

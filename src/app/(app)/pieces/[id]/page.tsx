@@ -39,7 +39,6 @@ import {
   ReviewDialog,
   SwitchKarigarDialog,
   SendJobDialog,
-  StatusDialog,
 } from "@/components/actions";
 
 type Dlg =
@@ -52,10 +51,8 @@ type Dlg =
   | "note"
   | "deliver"
   | { review: string }
-  | { wstatus: string }
   | { progress: string }
   | { receive: string }
-  | { jstatus: string }
   | { switch: string };
 
 export default function PieceDetail() {
@@ -231,12 +228,6 @@ export default function PieceDetail() {
                     />
                   )}
                   <ActionTile
-                    icon={<Workflow className="size-5" />}
-                    title="Update work status"
-                    sub="Custom status + remarks"
-                    onClick={() => setDlg({ wstatus: wo.id })}
-                  />
-                  <ActionTile
                     icon={<Camera className="size-5" />}
                     title="Post progress"
                     sub="Photos from the bench"
@@ -259,12 +250,6 @@ export default function PieceDetail() {
                     title="Receive back"
                     sub={`From ${vendorOf(db, jw.vendorId)?.name}`}
                     onClick={() => setDlg({ receive: jw.id })}
-                  />
-                  <ActionTile
-                    icon={<Workflow className="size-5" />}
-                    title="Update job status"
-                    sub="Delayed, in process…"
-                    onClick={() => setDlg({ jstatus: jw.id })}
                   />
                   <ActionTile icon={<Download className="size-5" />} title="Challan PDF" sub={jw.number} onClick={() => downloadPdf("job-challan", jw.id)} />
                 </>
@@ -406,10 +391,8 @@ export default function PieceDetail() {
       <DeliveryDialog open={dlg === "deliver"} onClose={() => setDlg(null)} orderId={order.id} />
       {dlgObj && "switch" in dlgObj && <SwitchKarigarDialog open onClose={() => setDlg(null)} woId={dlgObj.switch} />}
       {dlgObj && "review" in dlgObj && <ReviewDialog open onClose={() => setDlg(null)} woId={dlgObj.review} />}
-      {dlgObj && "wstatus" in dlgObj && <StatusDialog open onClose={() => setDlg(null)} kind="work" id={dlgObj.wstatus} />}
       {dlgObj && "progress" in dlgObj && <ProgressDialog open onClose={() => setDlg(null)} woId={dlgObj.progress} />}
       {dlgObj && "receive" in dlgObj && <ReceiveJobDialog open onClose={() => setDlg(null)} jwId={dlgObj.receive} />}
-      {dlgObj && "jstatus" in dlgObj && <StatusDialog open onClose={() => setDlg(null)} kind="job" id={dlgObj.jstatus} />}
     </div>
   );
 }

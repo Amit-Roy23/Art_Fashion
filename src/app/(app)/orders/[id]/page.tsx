@@ -20,17 +20,18 @@ import {
   Tag,
   Package,
   Pencil,
+  Ban,
 } from "lucide-react";
 import { useCan, useDB } from "@/lib/store";
 import { PRINT_NAME } from "@/lib/shipping";
-import { artisanOf, coverPhoto, customerOf, orderCat, orderProgress, orderStatus, piecesOf, pieceOf, stageOf } from "@/lib/queries";
+import { artisanOf, coverPhoto, customerOf, orderCat, orderProgress, piecesOf, pieceOf, stageOf, orderStage } from "@/lib/queries";
 import { cn, date, g, inr } from "@/lib/format";
 import { downloadPdf } from "@/lib/pdf-client";
 import { Bar, Button, Empty, KeyVal, Panel, SectionTitle } from "@/components/ui";
 import { DueChip, MetalPill, OrderStatusPill, PieceCard, PriorityBadge, Timeline, WeightDelta, WorkStatusPill } from "@/components/domain";
 import { PhotoGrid, Thumb } from "@/components/photos";
 import { FeedbackItem } from "@/components/portal";
-import { AddPhotosDialog, AddressLabelDialog, ChallanDialog, DeliveryDialog, EditOrderDialog, NoteDialog, StatusDialog } from "@/components/actions";
+import { AddPhotosDialog, AddressLabelDialog, CancelOrderDialog, ChallanDialog, DeliveryDialog, EditOrderDialog, NoteDialog, OrderStageDialog } from "@/components/actions";
 import { activityFor } from "@/lib/queries";
 
 export default function OrderDetail() {
@@ -41,7 +42,7 @@ export default function OrderDetail() {
   const feedback = db.feedback.filter((f) => f.orderId === id);
   const fromRequest = db.requests.find((r) => r.orderId === id);
   const canDeliver = useCan("delivery.create");
-  const [dlg, setDlg] = useState<null | "status" | "photos" | "note" | "deliver" | "challan" | "edit">(null);
+  const [dlg, setDlg] = useState<null | "stage" | "cancel" | "photos" | "note" | "deliver" | "challan" | "edit">(null);
   const [label, setLabel] = useState<null | { challanId?: string }>(null);
   const o = db.orders.find((x) => x.id === id);
   if (!o)
@@ -58,7 +59,11 @@ export default function OrderDetail() {
   const wos = db.workOrders.filter((w) => ps.some((p) => p.id === w.pieceId));
   const dels = db.deliveries.filter((d) => d.orderId === o.id);
   const readyCount = ps.filter((p) => p.location === "READY").length;
-  const firstWork = wos.map((w) => w.issuedAt).sort()[0];
+  // production starts with the first karigar work, job work or stage move on this order
+  const firstWork = [
+    ...wos.map((w) => w.issuedAt),
+    ...db.activity.filter((x) => x.orderId === o.id && (x.icon === "stage" || x.icon === "assign" || x.icon === "jobout")).map((x) => x.at),
+  ].sort()[0];
   const lastReady = ps
     .map((p) => p.readyAt)
     .filter(Boolean)
@@ -74,8 +79,8 @@ export default function OrderDetail() {
   const valueTotal = ps.reduce((s, p) => s + (p.valueRs ?? 0), 0);
   const challans = db.challans.filter((x) => x.orderId === o.id);
   const finalTotal = ps.every((p) => p.finalWeightMg) ? ps.reduce((s, p) => s + (p.finalWeightMg ?? 0), 0) : undefined;
-  const st = orderStatus(db, o);
-  const waText = `Dear ${c?.name}, update from ${PRINT_NAME}: your order ${o.number} (${o.title}) is now “${st?.label}”. ${Math.round(prog * 100)}% complete. Thank you!`;
+  const st = orderStage(db, o);
+  const waText = `Dear ${c?.name}, update from ${PRINT_NAME}: your order ${o.number} (${o.title}) is now at “${st.label}”. ${Math.round(prog * 100)}% complete. Expected ${date(o.dueDate)}. Thank you!`;
 
   const milestones = [
     { icon: ClipboardList, label: "Order received", at: o.orderDate, done: true },
@@ -142,14 +147,19 @@ export default function OrderDetail() {
                 Edit order
               </Button>
             )}
-            {canStatus && (
-              <Button variant="soft" icon={<Workflow className="size-4" />} onClick={() => setDlg("status")}>
-                Update status
+            {canStatus && cat !== "DONE" && cat !== "CANCELLED" && (
+              <Button variant="soft" icon={<Workflow className="size-4" />} onClick={() => setDlg("stage")}>
+                Update stage
               </Button>
             )}
             <Button variant="soft" icon={<Camera className="size-4" />} onClick={() => setDlg("photos")}>
               Photos
             </Button>
+            {canEdit && cat !== "DONE" && cat !== "PARTIAL" && (
+              <Button variant="ghost" icon={<Ban className="size-4" />} onClick={() => setDlg("cancel")}>
+                {cat === "CANCELLED" ? "Reopen order" : "Cancel order"}
+              </Button>
+            )}
             <Button variant="soft" icon={<MessageSquareText className="size-4" />} onClick={() => setDlg("note")}>
               Note
             </Button>
@@ -326,7 +336,8 @@ export default function OrderDetail() {
         </div>
       </div>
 
-      <StatusDialog open={dlg === "status"} onClose={() => setDlg(null)} kind="order" id={o.id} />
+      <OrderStageDialog open={dlg === "stage"} onClose={() => setDlg(null)} orderId={o.id} />
+      <CancelOrderDialog open={dlg === "cancel"} onClose={() => setDlg(null)} orderId={o.id} />
       <AddPhotosDialog open={dlg === "photos"} onClose={() => setDlg(null)} target={{ orderId: o.id }} />
       <NoteDialog open={dlg === "note"} onClose={() => setDlg(null)} target={{ orderId: o.id }} />
       <EditOrderDialog open={dlg === "edit"} onClose={() => setDlg(null)} orderId={o.id} />

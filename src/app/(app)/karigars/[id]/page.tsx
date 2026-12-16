@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Download, Hammer, MessageCircle, Pencil, Phone, Plus, Share2, Workflow } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Download, Hammer, MessageCircle, Pencil, Phone, Plus, Share2 } from "lucide-react";
 import { useCan, useDB } from "@/lib/store";
 import { activityFor, artisanLoad, coverPhoto, pieceOf, stageOf, workCategory } from "@/lib/queries";
 import { date, g, gShort } from "@/lib/format";
@@ -12,14 +12,14 @@ import { RegisterExport, RegisterTable } from "@/components/register";
 import { filterWork, workRegister, type WorkFilter } from "@/lib/registers";
 import { DueChip, Timeline, WorkStatusPill } from "@/components/domain";
 import { Thumb } from "@/components/photos";
-import { ArtisanDialog, IssueWorkDialog, ReviewDialog, StatusDialog } from "@/components/actions";
+import { ArtisanDialog, IssueWorkDialog, ReviewDialog } from "@/components/actions";
 
 export default function KarigarDetail() {
   const { id } = useParams<{ id: string }>();
   const db = useDB();
   const canAssign = useCan("artisans.assign");
   const canReview = useCan("artisans.review");
-  const [dlg, setDlg] = useState<null | "assign" | "edit" | { review: string } | { status: string }>(null);
+  const [dlg, setDlg] = useState<null | "assign" | "edit" | { review: string }>(null);
   const [filter, setFilter] = useState<WorkFilter>("all");
   const a = db.artisans.find((x) => x.id === id);
   if (!a)
@@ -115,9 +115,6 @@ export default function KarigarDetail() {
                       Review
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" icon={<Workflow className="size-3.5" />} onClick={() => setDlg({ status: w.id })}>
-                    Status
-                  </Button>
                   <Button size="sm" variant="ghost" icon={<Download className="size-3.5" />} onClick={() => downloadPdf("work-order", w.id)}>
                     PDF
                   </Button>
@@ -162,7 +159,6 @@ export default function KarigarDetail() {
       <IssueWorkDialog open={dlg === "assign"} onClose={() => setDlg(null)} artisanId={a.id} />
       <ArtisanDialog open={dlg === "edit"} onClose={() => setDlg(null)} artisan={a} />
       {d && "review" in d && <ReviewDialog open onClose={() => setDlg(null)} woId={d.review} />}
-      {d && "status" in d && <StatusDialog open onClose={() => setDlg(null)} kind="work" id={d.status} />}
     </div>
   );
 }

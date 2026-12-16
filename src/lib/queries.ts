@@ -14,6 +14,26 @@ export const orderStatus = (db: DB, o: Order) => db.settings.orderStatuses.find(
 export const workStatus = (db: DB, w: WorkOrder) => db.settings.workStatuses.find((s) => s.id === w.statusId);
 export const jobStatus = (db: DB, j: JobWork) => db.settings.jobStatuses.find((s) => s.id === j.statusId);
 
+/**
+ * Where an order is, in one label: its production stage (the earliest stage among the pieces still
+ * being made), or Ready / Delivered / Cancelled. This replaces separate order statuses.
+ */
+export function orderStage(db: DB, o: Order): { label: string; color: string; detail?: string } {
+  if (orderCategory(db, o) === "CANCELLED") return { label: "Cancelled", color: "#9ca3af" };
+  const ps = piecesOf(db, o.id);
+  const open = ps.filter((p) => p.location !== "DELIVERED");
+  if (ps.length && !open.length) return { label: "Delivered", color: "#34d399" };
+  const partly = open.length < ps.length ? `${ps.length - open.length} of ${ps.length} delivered` : undefined;
+  if (open.length && open.every((p) => p.location === "READY")) return { label: "Ready for delivery", color: "#facc15", detail: partly };
+  const making = open.filter((p) => p.location !== "READY");
+  const idx = (p: Piece) => Math.max(0, db.settings.stages.findIndex((st) => st.id === p.stageId));
+  const first = making.reduce<Piece | undefined>((a, p) => (!a || idx(p) < idx(a) ? p : a), undefined);
+  const st = first ? stageOf(db, first.stageId) : db.settings.stages[0];
+  const behind = first ? making.filter((p) => p.stageId === first.stageId).length : 0;
+  const detail = [making.length > 1 && behind < making.length ? `${behind} of ${making.length} pieces here, rest further` : undefined, partly].filter(Boolean).join(" · ");
+  return { label: st?.name ?? "—", color: st?.color ?? "#9ca3af", detail: detail || undefined };
+}
+
 export const isOpenWO = (db: DB, w: WorkOrder) => workCategory(db, w.statusId) !== "DONE";
 export const isOpenJW = (j: JobWork) => !j.returnedAt;
 
